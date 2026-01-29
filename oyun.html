@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Hazine Avcısı: Algoritma Ustası</title>
+    <style>
+        :root {
+            --bg-ocean: #4fc3f7;
+            --tile-grass: #aed581;
+            --tile-sand: #ffe082;
+            --tile-stone: #607d8b;
+            --tile-water: #29b6f6;
+            --btn-color: #ffca28;
+            --code-bg: #263238;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-ocean);
+            background-image: 
+                radial-gradient(circle at 10% 20%, rgba(255,255,255,0.2) 0%, transparent 20%),
+                radial-gradient(circle at 90% 80%, rgba(255,255,255,0.2) 0%, transparent 20%);
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* Bildirim Alanı */
+        #toast-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 2000;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            pointer-events: none;
+            width: auto;
+            min-width: 300px;
+        }
+
+        .toast {
+            background: white;
+            padding: 20px 30px;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+            font-weight: bold;
+            font-size: 18px;
+            color: #455a64;
+            opacity: 0;
+            transform: scale(0.8);
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            pointer-events: auto;
+            text-align: center;
+        }
+
+        .toast.visible { opacity: 1; transform: scale(1); }
+        .toast.error { border: 2px solid #ef5350; background: #ffebee; color: #c62828; }
+        .toast.success { border: 2px solid #66bb6a; background: #e8f5e9; color: #2e7d32; }
+        .toast.info { border: 2px solid #29b6f6; background: #e1f5fe; color: #0277bd; }
+        .toast-icon { font-size: 30px; }
+
+
+        /* Ana Yerleşim */
+        #game-layout {
+            display: flex;
+            gap: 20px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            max-width: 1200px;
+            width: 95%;
+            height: 90vh;
+            position: relative;
+        }
+
+        /* Sol Taraf: Oyun Alanı */
+        #game-area {
+            flex: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+            overflow-y: auto;
+        }
+
+        /* Karakter Seçimi */
+        #start-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255,255,255,0.98);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 15px;
+            text-align: center;
+        }
+        
+        .char-selection { display: flex; gap: 20px; margin-top: 20px; }
+        .char-btn {
+            font-size: 50px;
+            padding: 15px;
+            border: 3px solid #ddd;
+            border-radius: 20px;
+            cursor: pointer;
+            background: white;
+            transition: transform 0.2s, border-color 0.2s;
+        }
+        .char-btn:hover { transform: scale(1.1); border-color: #ffca28; background: #fff8e1; }
+
+        /* Oyun Sahnesi */
+        #scene {
+            margin-top: 10px;
+            background: #81c784;
+            padding: 10px;
+            border-radius: 10px;
+            border: 5px solid #558b2f;
+        }
+
+        #grid {
+            display: grid;
+            grid-template-columns: repeat(5, 60px);
+            grid-template-rows: repeat(5, 60px);
+            gap: 2px;
+        }
+
+        .tile {
+            width: 60px; height: 60px;
+            background: var(--tile-grass);
+            display: flex; justify-content: center; align-items: center;
+            font-size: 30px;
+            border-radius: 4px;
+            position: relative;
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.1);
+        }
+
+        .wall { background: var(--tile-stone); background-image: url('data:image/svg+xml;utf8,<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><circle cx="2" cy="2" r="1" fill="%23455a64" opacity="0.4"/></svg>'); }
+        .water { background: var(--tile-water); opacity: 0.9; }
+
+        .sprite { font-size: 40px; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); z-index: 2; transition: all 0.2s; }
+        .obj-layer { position: absolute; z-index: 1; }
+        .player-anim { animation: bounce 0.5s infinite alternate; }
+        @keyframes bounce { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+
+        /* --- Orta: Komut Paneli --- */
+        #controls-area {
+            flex: 1.2;
+            background: #fafafa;
+            padding: 15px;
+            border-radius: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            border: 2px solid #eee;
+            overflow: hidden;
+        }
+
+        /* Gelişmiş Kontroller */
+        .controls-wrapper {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .d-pad {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            grid-template-areas: ". up ." "left down right";
+            gap: 6px;
+        }
+
+        .logic-pad {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        button {
+            padding: 10px;
+            font-size: 18px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.1s;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.1);
+            color: #333;
+            position: relative;
+            top: 0;
+        }
+        button:active { top: 4px; box-shadow: none; }
+        
+        .btn-move { background: #fff176; color: #f57f17; }
+        .btn-move:hover { background: #ffee58; }
+
+        .btn-loop { background: #ab47bc; color: white; font-size: 14px; }
+        .btn-loop:hover { background: #9c27b0; }
+
+        .btn-until { background: #5c6bc0; color: white; font-size: 14px; }
+        .btn-until:hover { background: #3f51b5; }
+
+        .btn-action { 
+            background: #ff8a65; color: white; width: 100%; 
+            display: flex; justify-content: center; align-items: center; gap: 5px;
+        }
+        
+        .btn-run { background: #66bb6a; color: white; padding: 12px; }
+        .btn-clear { background: #ef5350; color: white; }
+
+        /* Komut Listesi */
+        #command-queue {
+            flex: 1; 
+            background: #fff; border: 2px solid #e0e0e0; border-radius: 10px; 
+            padding: 10px; overflow-y: auto; 
+            display: flex; flex-direction: column; gap: 6px;
+        }
+
+        .cmd-item {
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: bold;
+            display: flex; align-items: center; gap: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+            cursor: grab; transition: transform 0.2s, background 0.2s;
+            user-select: none;
+        }
+        .cmd-item:active { cursor: grabbing; }
+
+        .cmd-move-item { background: #fffde7; color: #f57f17; border-left: 5px solid #fbc02d; }
+        .cmd-loop-item { background: #f3e5f5; color: #8e24aa; border-left: 5px solid #ab47bc; }
+        .cmd-until-item { background: #e8eaf6; color: #3949ab; border-left: 5px solid #5c6bc0; }
+        .cmd-action-item { background: #fbe9e7; color: #d84315; border-left: 5px solid #ff7043; }
+
+        .loop-badge {
+            background: #8e24aa; color: white; padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-left: auto;
+        }
+
+        .cmd-index { font-size: 11px; color: #999; min-width: 15px; }
+
+        /* Seçim Modu (Döngü için) */
+        .mode-active {
+            border: 3px solid #ff4081;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 64, 129, 0.4); } 70% { box-shadow: 0 0 0 10px rgba(255, 64, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 64, 129, 0); } }
+
+        /* Sağ: Kod Önizleme */
+        #code-panel {
+            flex: 1;
+            background: var(--code-bg); color: #81c784; padding: 15px; border-radius: 15px;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex; flex-direction: column; position: relative;
+            font-size: 13px;
+        }
+        #code-display { flex: 1; overflow-y: auto; line-height: 1.5; }
+        .line-num { color: #546e7a; margin-right: 10px; }
+        .code-keyword { color: #ba68c8; } 
+        .code-func { color: #42a5f5; } 
+        .code-string { color: #ffca28; }
+        .code-indent { margin-left: 20px; border-left: 1px dashed #455a64; padding-left: 5px;}
+
+        /* Üst Bilgi */
+        #header {
+            width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; color: #37474f; flex-shrink: 0;
+        }
+        .badge { background: #fff; padding: 5px 15px; border-radius: 20px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.1); font-size: 14px; }
+
+        /* Seviye Seçim Butonları */
+        .level-nav { display: flex; gap: 5px; margin-top: 5px; overflow-x: auto; width: 100%; padding-bottom: 5px; }
+        .lvl-btn { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ccc; background: white; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+        .lvl-btn.active { background: #0277bd; color: white; border-color: #01579b; }
+        .lvl-btn.locked { background: #eceff1; color: #b0bec5; cursor: not-allowed; }
+
+    </style>
+</head>
+<body>
+
+    <!-- Bildirim Konteyneri -->
+    <div id="toast-container"></div>
+
+    <div id="game-layout">
+        
+        <!-- OYUN ALANI -->
+        <div id="game-area">
+            
+            <div id="start-overlay">
+                <h1 style="color: #ff7043; margin-bottom: 5px; font-size: 32px;">Algoritma Ustası 🏝️</h1>
+                <p style="color: #555; font-size: 18px;">30 Seviyeli Macera Başlıyor!</p>
+                <div class="char-selection">
+                    <div class="char-btn" onclick="selectCharacter('🤠')">🤠</div>
+                    <div class="char-btn" onclick="selectCharacter('👩‍🚀')">👩‍🚀</div>
+                    <div class="char-btn" onclick="selectCharacter('🤖')">🤖</div>
+                    <div class="char-btn" onclick="selectCharacter('🐱')">🐱</div>
+                </div>
+            </div>
+
+            <div id="header">
+                <div style="font-size: 20px; font-weight: bold; color:#0277bd;">Algoritma Ustası</div>
+                <div class="badge">Seviye: <span id="level-display">1</span></div>
+                <div class="badge">Anahtar: <span id="key-status">Yok ❌</span></div>
+            </div>
+
+            <!-- Seviye Gezinti Çubuğu -->
+            <div id="level-nav-container" class="level-nav">
+                <!-- JS ile doldurulacak -->
+            </div>
+
+            <div id="scene">
+                <div id="grid"></div>
+            </div>
+            
+            <div style="margin-top: 10px; font-size:14px; color:#455a64; text-align:center; background:#e1f5fe; padding:10px; border-radius:10px; width: 90%;">
+                <p id="level-desc" style="margin:0; font-weight:bold;">...</p>
+            </div>
+        </div>
+
+        <!-- KOMUT PANELİ -->
+        <div id="controls-area">
+            <h3 style="margin:0; text-align:center; color:#555; font-size:14px;">Komut Bloğu</h3>
+            
+            <!-- Algoritma Butonları -->
+            <div class="controls-wrapper">
+                <div class="logic-pad">
+                    <button id="btn-loop" class="btn-loop" onclick="activateLoopMode()" title="Sonraki komutu N kez tekrarla">🔄 Tekrarla (3x)</button>
+                    <button class="btn-until" onclick="addUntilWall()" title="Duvara çarpana kadar git">🧱 Duvara Kadar</button>
+                </div>
+
+                <div class="d-pad">
+                    <button class="btn-move" style="grid-area: up;" onclick="handleInput('up')">⬆️</button>
+                    <button class="btn-move" style="grid-area: left;" onclick="handleInput('left')">⬅️</button>
+                    <button class="btn-move" style="grid-area: down;" onclick="handleInput('down')">⬇️</button>
+                    <button class="btn-move" style="grid-area: right;" onclick="handleInput('right')">➡️</button>
+                </div>
+                
+                <button class="btn-action" onclick="handleInput('interact')">✋ Al / Aç (Etkileşim)</button>
+            </div>
+
+            <div style="margin-top:5px; font-size:12px; color:#777; display:flex; justify-content:space-between;">
+                <span>Algoritma:</span>
+                <span style="font-size:10px; color:#999;">(Silmek için tıkla)</span>
+            </div>
+            
+            <div id="command-queue">
+                <div style="text-align:center; color:#ccc; margin-top:20px;">Henüz komut yok</div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 5px; margin-top: auto; flex-shrink: 0;">
+                <button class="btn-clear" onclick="clearCommands()">Sil</button>
+                <button class="btn-run" onclick="runCode()">BAŞLAT ▶</button>
+            </div>
+        </div>
+
+        <!-- KOD PANELİ -->
+        <div id="code-panel">
+            <div style="border-bottom: 1px solid #546e7a; margin-bottom: 10px; padding-bottom:5px; color:white; font-weight:bold;">
+                🐍 Python Çıktısı
+            </div>
+            <div id="code-display">
+                <span class="line-num">1</span><span class="code-keyword">def</span> <span class="code-func">gorev_basla</span>():<br>
+                <span class="line-num">2</span>&nbsp;&nbsp;<span class="code-keyword">pass</span>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- 30 SEVİYE HARİTASI ---
+        // 0:Çim, 1:Duvar, 2:Anahtar, 3:Kilitli Sandık, 4:Su, 5:Açık Sandık
+        // Kod şişmesin diye haritaları string olarak tanımlayıp parse edeceğiz.
+        // String formatı: "00000|01110|00010|01000|01310" (5x5)
+        
+        const rawLevels = [
+            // --- BÖLÜM 1: TEMELLER (1-5) ---
+            { m: "00000|00000|00000|00000|00300", s: [0,0], k: false, d: "Hedefe dümdüz ilerle." },
+            { m: "00000|01110|00010|01000|01310", s: [0,0], k: false, d: "Duvarlara çarpmadan yolu takip et." },
+            { m: "00000|01111|01300|01110|00000", s: [0,0], k: false, d: "Labirenti çözebilir misin?" },
+            { m: "00100|00100|00130|00110|00000", s: [0,0], k: false, d: "Zikzak çizerek ilerle." },
+            { m: "00000|11110|00000|01111|00300", s: [0,0], k: false, d: "Yılan gibi kıvrılarak git." },
+
+            // --- BÖLÜM 2: ANAHTARLAR (6-10) ---
+            { m: "01210|01010|00000|11011|30000", s: [4,4], k: true, d: "Sandık kilitli! Önce anahtarı al." },
+            { m: "31002|01010|01010|00010|01110", s: [0,4], k: true, d: "Uzun bir yolculuk seni bekliyor." },
+            { m: "20000|11110|00000|01111|00003", s: [4,2], k: true, d: "Anahtarı al ve geri dön." },
+            { m: "00100|00100|20103|00100|00100", s: [0,0], k: true, d: "Duvarların arasından geç." },
+            { m: "00002|01111|00000|11110|30000", s: [0,0], k: true, d: "Anahtar en köşede!" },
+
+            // --- BÖLÜM 3: DÖNGÜLER (11-15) - Uzun yollar için 'Tekrarla' kullanın ---
+            { m: "00003|00000|00000|00000|00000", s: [0,4], k: false, d: "'Tekrarla' komutunu kullanarak tek seferde git." },
+            { m: "30000|11111|00000|11111|00000", s: [4,4], k: false, d: "Uzun koridorlar döngüler içindir." },
+            { m: "00000|00000|00300|00000|00000", s: [0,0], k: false, d: "Köşegen gitmek için: Sağ, Aşağı (Tekrarla)." },
+            { m: "01013|01010|01010|01010|00000", s: [0,4], k: false, d: "Yukarı, Sağ, Yukarı, Sağ... Bir örüntü var mı?" },
+            { m: "20000|00000|00000|00000|00003", s: [4,4], k: true, d: "Önce anahtara, sonra sandığa. Döngüleri kullan!" },
+
+            // --- BÖLÜM 4: DUVARA KADAR (16-20) - While döngüsü ---
+            { m: "00001|11101|30001|11101|00001", s: [0,0], k: false, d: "'Duvara Kadar' komutunu dene." },
+            { m: "11111|00000|10101|30000|11111", s: [4,1], k: false, d: "Duvara kadar git, sonra dön." },
+            { m: "20001|11101|00001|01111|30000", s: [0,4], k: true, d: "Anahtarı alırken 'Duvara Kadar' kullan." },
+            { m: "00003|11111|00000|11111|00000", s: [0,4], k: false, d: "Zikzaklar için en iyisi 'Duvara Kadar' gitmektir." },
+            { m: "00100|00100|30120|00100|00100", s: [0,2], k: true, d: "Dar alanlarda dikkatli ol." },
+
+            // --- BÖLÜM 5: USTA (21-30) ---
+            { m: "00000|01110|01310|01110|00000", s: [0,0], k: false, d: "Salyangoz kabuğu gibi." },
+            { m: "20000|01110|01310|01010|00000", s: [4,4], k: true, d: "İçeri girip çıkman gerekebilir." },
+            { m: "01010|01010|20300|01010|01010", s: [4,4], k: true, d: "Doğru yolu bul." },
+            { m: "11111|13001|10101|10021|11111", s: [2,2], k: true, d: "Hapishaneden kaçış!" },
+            { m: "00000|00100|01310|00100|00000", s: [0,0], k: false, d: "Merkeze ulaş." },
+            { m: "20100|00100|11111|00100|00103", s: [2,2], k: true, d: "Dört yol ağzı." },
+            { m: "01010|10101|01310|10101|01010", s: [2,0], k: false, d: "Satranç tahtası gibi." },
+            { m: "11111|12001|11101|10001|10131", s: [1,3], k: true, d: "Sadece tek bir doğru yol var." },
+            { m: "00000|11011|00000|11011|00030", s: [0,0], k: false, d: "Son düzlük!" },
+            { m: "20103|00100|11111|00100|00100", s: [2,2], k: true, d: "FİNAL: Gerçek bir algoritma ustasısın!" }
+        ];
+
+        // --- GLOBAL DEĞİŞKENLER ---
+        const gridSize = 5;
+        let currentLevelIndex = 0; // 0-29
+        let maxUnlockedLevel = 0; // LocalStorage'dan gelecek
+        let commands = [];
+        let player = { x: 0, y: 0, hasKey: false, avatar: '🤠' };
+        let isRunning = false;
+        let currentMap = [];
+        let loopMode = false; // "Tekrarla" butonu aktif mi?
+
+        // Ses Context
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        // --- BAŞLANGIÇ ---
+        window.onload = function() {
+            // Kayıtlı seviyeyi yükle
+            const savedLevel = localStorage.getItem('algoMasterLevel');
+            if(savedLevel) {
+                maxUnlockedLevel = parseInt(savedLevel);
+                currentLevelIndex = maxUnlockedLevel;
+            }
+            renderLevelNav();
+        };
+
+        function selectCharacter(char) {
+            player.avatar = char;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            document.getElementById('start-overlay').style.display = 'none';
+            playSound('collect');
+            loadLevel(currentLevelIndex);
+        }
+
+        // --- SEVİYE YÖNETİMİ ---
+        function parseMap(mapString) {
+            return mapString.split('|').map(row => row.split('').map(Number));
+        }
+
+        function loadLevel(idx) {
+            if(idx > maxUnlockedLevel) return; // Kilitli seviye
+            
+            currentLevelIndex = idx;
+            const levelData = rawLevels[idx];
+            currentMap = parseMap(levelData.m);
+            player.x = levelData.s[0];
+            player.y = levelData.s[1];
+            player.hasKey = false;
+
+            document.getElementById('level-display').innerText = idx + 1;
+            document.getElementById('level-desc').innerText = levelData.d;
+            document.getElementById('key-status').innerText = "Yok ❌";
+
+            // Seviye butonlarını güncelle
+            document.querySelectorAll('.lvl-btn').forEach((btn, i) => {
+                btn.classList.remove('active');
+                if(i === idx) btn.classList.add('active');
+            });
+
+            clearCommands();
+            drawGrid();
+            updateUI();
+        }
+
+        function renderLevelNav() {
+            const container = document.getElementById('level-nav-container');
+            container.innerHTML = '';
+            for(let i=0; i<rawLevels.length; i++) {
+                const btn = document.createElement('div');
+                btn.className = `lvl-btn ${i > maxUnlockedLevel ? 'locked' : ''}`;
+                btn.innerText = i + 1;
+                btn.onclick = () => loadLevel(i);
+                container.appendChild(btn);
+            }
+        }
+
+        function unlockNextLevel() {
+            if(currentLevelIndex < rawLevels.length - 1) {
+                if(currentLevelIndex === maxUnlockedLevel) {
+                    maxUnlockedLevel++;
+                    localStorage.setItem('algoMasterLevel', maxUnlockedLevel);
+                    renderLevelNav();
+                }
+                showToast(`Seviye ${currentLevelIndex + 2} Açıldı!`, "success");
+                setTimeout(() => {
+                    loadLevel(currentLevelIndex + 1);
+                }, 1500);
+            } else {
+                showToast("TÜM OYUNU BİTİRDİN! 🏆", "success");
+            }
+        }
+
+        // --- GÖRSELLEŞTİRME ---
+        function drawGrid() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+
+            for(let y = 0; y < gridSize; y++) {
+                for(let x = 0; x < gridSize; x++) {
+                    let cellType = currentMap[y][x];
+                    let tile = document.createElement('div');
+                    tile.className = 'tile';
+                    
+                    if(cellType === 1) tile.classList.add('wall');
+                    if(cellType === 4) tile.classList.add('water');
+
+                    let content = '';
+                    if(cellType === 2) content += '<div class="sprite obj-layer">🗝️</div>';
+                    if(cellType === 3) content += '<div class="sprite obj-layer">🔒</div>';
+                    if(cellType === 5) content += '<div class="sprite obj-layer">💰</div>';
+
+                    if(x === player.x && y === player.y) {
+                        content += `<div class="sprite player-anim" style="position:relative; z-index:10;">${player.avatar}</div>`;
+                    }
+                    tile.innerHTML = content;
+                    grid.appendChild(tile);
+                }
+            }
+        }
+
+        // --- KOMUT MANTIĞI ---
+        
+        // Komut Tipleri:
+        // { type: 'move', dir: 'up' }
+        // { type: 'action', act: 'interact' }
+        // { type: 'loop', count: 3, command: { type: 'move', dir: 'up' } }
+        // { type: 'until', command: { type: 'move', dir: 'up' } }
+
+        function activateLoopMode() {
+            loopMode = !loopMode;
+            const btn = document.getElementById('btn-loop');
+            if(loopMode) {
+                btn.classList.add('mode-active');
+                showToast("Bir yön seç, 3 kez tekrarlansın.", "info");
+            } else {
+                btn.classList.remove('mode-active');
+            }
+        }
+
+        function handleInput(input) {
+            if(isRunning) return;
+
+            let newCmd = null;
+
+            // Hareket veya Etkileşim
+            if(['up','down','left','right'].includes(input)) {
+                newCmd = { type: 'move', dir: input };
+            } else if (input === 'interact') {
+                newCmd = { type: 'action', act: 'interact' };
+            }
+
+            // Eğer döngü modu açıksa
+            if(loopMode && newCmd && newCmd.type === 'move') {
+                // Sadece hareketler döngüye girer (basitleştirme)
+                commands.push({ type: 'loop', count: 3, command: newCmd });
+                loopMode = false;
+                document.getElementById('btn-loop').classList.remove('mode-active');
+                playSound('collect');
+            } else {
+                commands.push(newCmd);
+                playSound('move');
+            }
+            updateUI();
+        }
+
+        function addUntilWall() {
+            // Kullanıcıdan yön istemek yerine, "Duvara Kadar Git" modu açılabilir
+            // Basitlik için: "Sonraki tıklanan yön duvara kadar gidilecek"
+            // Şimdilik: Bir sonraki yön tuşunu bekleyelim.
+            showToast("Hangi yöne duvara kadar gidilecek?", "info");
+            // Bunu işlemek için global bir flag daha kullanabiliriz veya handleInput'u değiştirebiliriz.
+            // Daha basit yöntem: Butona basınca bir 'modal' gibi yön seçimi çıksın ya da handleInput'ta flag kontrolü.
+            // Kod karmaşasını önlemek için: 'untilMode' flag'i.
+            untilMode = true;
+        }
+
+        let untilMode = false;
+
+        // handleInput fonksiyonunu 'untilMode' için güncelliyoruz
+        const _originalHandleInput = handleInput;
+        handleInput = function(input) {
+            if(untilMode && ['up','down','left','right'].includes(input)) {
+                commands.push({ type: 'until', command: { type: 'move', dir: input } });
+                untilMode = false;
+                playSound('collect');
+                updateUI();
+                return;
+            }
+            if(untilMode) { untilMode = false; } // Geçersiz tuş iptal eder
+            _originalHandleInput(input);
+        }
+
+        function removeCommand(index) {
+            if(isRunning) return;
+            commands.splice(index, 1);
+            playSound('delete');
+            updateUI();
+        }
+
+        function clearCommands() {
+            if(isRunning) return;
+            commands = [];
+            playSound('delete');
+            updateUI();
+        }
+
+        // --- ARAYÜZ GÜNCELLEME & DRAG DROP ---
+        let draggedItemIndex = null;
+        
+        // (Drag Drop fonksiyonları önceki kod ile aynı mantıkta, sadece obje yapısına uyarlandı)
+        window.handleDragStart = (e, i) => { if(!isRunning) { draggedItemIndex = i; e.target.classList.add('dragging'); } };
+        window.handleDragOver = (e) => { e.preventDefault(); };
+        window.handleDrop = (e, targetIndex) => {
+            if(!isRunning && draggedItemIndex !== null && draggedItemIndex !== targetIndex) {
+                const item = commands[draggedItemIndex];
+                commands.splice(draggedItemIndex, 1);
+                commands.splice(targetIndex, 0, item);
+                playSound('move');
+                updateUI();
+            }
+            draggedItemIndex = null;
+        };
+        window.handleDragEnd = (e) => { e.target.classList.remove('dragging'); };
+
+        function updateUI() {
+            const queue = document.getElementById('command-queue');
+            
+            if(commands.length === 0) {
+                queue.innerHTML = '<div style="text-align:center; color:#ccc; margin-top:20px;">Henüz komut yok</div>';
+            } else {
+                queue.innerHTML = commands.map((c, i) => {
+                    let html = '';
+                    let label = '';
+                    let icon = '';
+                    let styleClass = '';
+
+                    if(c.type === 'move') {
+                        styleClass = 'cmd-move-item';
+                        if(c.dir==='up') { icon='⬆️'; label='Yukarı'; }
+                        if(c.dir==='down') { icon='⬇️'; label='Aşağı'; }
+                        if(c.dir==='left') { icon='⬅️'; label='Sola'; }
+                        if(c.dir==='right') { icon='➡️'; label='Sağa'; }
+                    } else if (c.type === 'action') {
+                        styleClass = 'cmd-action-item';
+                        icon='✋'; label='Al / Aç';
+                    } else if (c.type === 'loop') {
+                        styleClass = 'cmd-loop-item';
+                        let subIcon = c.command.dir === 'up' ? '⬆️' : c.command.dir === 'down' ? '⬇️' : c.command.dir === 'left' ? '⬅️' : '➡️';
+                        icon = '🔄';
+                        label = `3 Kez: ${subIcon}`;
+                    } else if (c.type === 'until') {
+                        styleClass = 'cmd-until-item';
+                        let subIcon = c.command.dir === 'up' ? '⬆️' : c.command.dir === 'down' ? '⬇️' : c.command.dir === 'left' ? '⬅️' : '➡️';
+                        icon = '🧱';
+                        label = `Duvara Kadar: ${subIcon}`;
+                    }
+
+                    return `
+                    <div class="cmd-item ${styleClass}" draggable="true" 
+                         onclick="removeCommand(${i})"
+                         ondragstart="handleDragStart(event, ${i})" ondragover="handleDragOver(event)"
+                         ondrop="handleDrop(event, ${i})" ondragend="handleDragEnd(event)">
+                        <span class="cmd-index">${i+1}.</span>
+                        <span>${icon}</span>
+                        <span>${label}</span>
+                    </div>`;
+                }).join('');
+            }
+            queue.scrollTop = queue.scrollHeight;
+            updateCodePreview();
+        }
+
+        function updateCodePreview() {
+            const codeDisp = document.getElementById('code-display');
+            let py = `<span class="line-num">1</span><span class="code-keyword">def</span> <span class="code-func">gorev_basla</span>():<br>`;
+            
+            let lineNum = 2;
+            commands.forEach(c => {
+                if(c.type === 'move') {
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent">oyuncu.git("${c.dir}")</span><br>`;
+                    lineNum++;
+                } else if(c.type === 'action') {
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent">oyuncu.etkilesim()</span><br>`;
+                    lineNum++;
+                } else if(c.type === 'loop') {
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent"><span class="code-keyword">for</span> i <span class="code-keyword">in</span> range(${c.count}):</span><br>`;
+                    lineNum++;
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent" style="padding-left:15px; border-left:2px solid #546e7a;">oyuncu.git("${c.command.dir}")</span><br>`;
+                    lineNum++;
+                } else if(c.type === 'until') {
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent"><span class="code-keyword">while</span> <span class="code-keyword">not</span> duvar_var("${c.command.dir}"):</span><br>`;
+                    lineNum++;
+                    py += `<span class="line-num">${lineNum}</span><span class="code-indent" style="padding-left:15px; border-left:2px solid #546e7a;">oyuncu.git("${c.command.dir}")</span><br>`;
+                    lineNum++;
+                }
+            });
+            codeDisp.innerHTML = py;
+        }
+
+        // --- OYUN MOTORU (EXECUTION) ---
+        async function runCode() {
+            if(commands.length === 0 || isRunning) return;
+            isRunning = true;
+
+            // Haritayı Sıfırla
+            const levelData = rawLevels[currentLevelIndex];
+            currentMap = parseMap(levelData.m);
+            player.x = levelData.s[0];
+            player.y = levelData.s[1];
+            player.hasKey = false;
+            document.getElementById('key-status').innerText = "Yok ❌";
+            drawGrid();
+            
+            await new Promise(r => setTimeout(r, 500));
+
+            // Komutları İşle
+            for (let i = 0; i < commands.length; i++) {
+                if(!isRunning) break;
+                
+                const cmd = commands[i];
+
+                if(cmd.type === 'move') {
+                    if(!(await executeMove(cmd.dir))) { isRunning = false; return; }
+                } 
+                else if (cmd.type === 'action') {
+                    if(!(await executeAction())) { isRunning = false; return; }
+                }
+                else if (cmd.type === 'loop') {
+                    for(let k=0; k<cmd.count; k++) {
+                        if(!(await executeMove(cmd.command.dir))) { isRunning = false; return; }
+                    }
+                }
+                else if (cmd.type === 'until') {
+                    // While döngüsü: Önümüzde duvar olmayana kadar git
+                    // Emniyet kilidi: Sonsuz döngü olmasın diye max 5 adım (ızgara boyutu kadar)
+                    let steps = 0;
+                    while(canMove(cmd.command.dir) && steps < 5) {
+                        if(!(await executeMove(cmd.command.dir))) { isRunning = false; return; }
+                        steps++;
+                    }
+                }
+            }
+
+            if(isRunning) {
+                showToast("Komutlar bitti ama hedefe ulaşamadın.", "info");
+                isRunning = false;
+            }
+        }
+
+        // Yardımcı: Hareket edilebilir mi? (While için)
+        function canMove(dir) {
+            let nx = player.x, ny = player.y;
+            if(dir==='up') ny--; if(dir==='down') ny++;
+            if(dir==='left') nx--; if(dir==='right') nx++;
+            
+            if(nx < 0 || nx >= gridSize || ny < 0 || ny >= gridSize) return false;
+            if(currentMap[ny][nx] === 1) return false; // Duvar
+            return true;
+        }
+
+        async function executeMove(dir) {
+            let nextX = player.x;
+            let nextY = player.y;
+
+            if(dir === 'up') nextY--;
+            if(dir === 'down') nextY++;
+            if(dir === 'left') nextX--;
+            if(dir === 'right') nextX++;
+
+            if(nextX < 0 || nextX >= gridSize || nextY < 0 || nextY >= gridSize) {
+                playSound('error'); showToast("Harita dışına çıktın!", "error"); return false;
+            }
+            if(currentMap[nextY][nextX] === 1) {
+                playSound('error'); showToast("Duvara çarptın!", "error"); return false;
+            }
+
+            player.x = nextX;
+            player.y = nextY;
+            playSound('move');
+            drawGrid();
+            await new Promise(r => setTimeout(r, 400)); // Adım hızı
+            return true;
+        }
+
+        async function executeAction() {
+            let cell = currentMap[player.y][player.x];
+            if(cell === 2) { // Anahtar
+                currentMap[player.y][player.x] = 0;
+                player.hasKey = true;
+                document.getElementById('key-status').innerText = "Var ✅";
+                playSound('collect'); showToast("Anahtarı Aldın!", "success");
+                drawGrid();
+            } else if (cell === 3) { // Sandık
+                if(rawLevels[currentLevelIndex].k && !player.hasKey) {
+                    playSound('error'); showToast("Anahtarın Yok!", "error"); return false;
+                } else {
+                    currentMap[player.y][player.x] = 5;
+                    playSound('unlock');
+                    drawGrid();
+                    await new Promise(r => setTimeout(r, 500));
+                    playSound('win');
+                    unlockNextLevel();
+                    return false; // Loop bitsin
+                }
+            } else {
+                playSound('move');
+            }
+            await new Promise(r => setTimeout(r, 400));
+            return true;
+        }
+
+        // --- SESLER (Aynı) ---
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'move') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(300, now); osc.frequency.exponentialRampToValueAtTime(50, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now); gainNode.gain.linearRampToValueAtTime(0, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'collect') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(600, now); osc.frequency.linearRampToValueAtTime(1200, now + 0.1);
+                gainNode.gain.setValueAtTime(0.1, now); gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'error') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now); osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gainNode.gain.setValueAtTime(0.2, now); gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'win') {
+                playNote(523.25, now, 0.1); playNote(659.25, now+0.1, 0.1); playNote(783.99, now+0.2, 0.2); playNote(1046.50, now+0.4, 0.4);
+            } else if (type === 'unlock') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(200, now); osc.frequency.linearRampToValueAtTime(600, now+0.2);
+                gainNode.gain.setValueAtTime(0.1, now); gainNode.gain.linearRampToValueAtTime(0, now+0.3);
+                osc.start(now); osc.stop(now+0.3);
+            } else if (type === 'delete') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(50, now+0.1);
+                gainNode.gain.setValueAtTime(0.1, now); gainNode.gain.linearRampToValueAtTime(0, now+0.1);
+                osc.start(now); osc.stop(now+0.1);
+            }
+        }
+        function playNote(f, t, d) {
+            const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+            o.connect(g); g.connect(audioCtx.destination);
+            o.type='sine'; o.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0.1, t); g.gain.linearRampToValueAtTime(0, t+d);
+            o.start(t); o.stop(t+d);
+        }
+
+        // --- TOAST (Bildirim) ---
+        function showToast(msg, type='info') {
+            const c = document.getElementById('toast-container');
+            const t = document.createElement('div');
+            t.className = `toast ${type}`;
+            let icon = type==='error'?'⚠️':type==='success'?'🎉':'💡';
+            t.innerHTML = `<div class="toast-icon">${icon}</div><div>${msg}</div>`;
+            c.appendChild(t);
+            requestAnimationFrame(() => t.classList.add('visible'));
+            setTimeout(() => { t.classList.remove('visible'); setTimeout(() => t.remove(), 400); }, 2500);
+        }
+
+    </script>
+</body>
+</html>
